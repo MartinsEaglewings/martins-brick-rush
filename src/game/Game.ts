@@ -303,12 +303,29 @@ export class Game {
         return;
       }
 
-      model.scale.setScalar(1.75 / initialSize.y);
+      // Make the character shorter without making her too skinny.
+      const characterScale = 0.72 / initialSize.y;
+      model.scale.set(
+        characterScale * 1.18,
+        characterScale,
+        characterScale * 1.18
+      );
 
-      const bounds = new THREE.Box3().setFromObject(model);
+      // Measure the actual skinned character geometry.
+      model.updateMatrixWorld(true);
+      const bounds = new THREE.Box3().setFromObject(model, true);
       const center = bounds.getCenter(new THREE.Vector3());
-      model.position.set(-center.x, -bounds.min.y, -center.z);
 
+      // Player origin is 0.34 units above the rooftop.
+      // Align the lowest character geometry with the rooftop.
+      model.position.set(
+        -center.x,
+        -bounds.min.y,
+        -center.z
+      );
+      model.updateMatrixWorld(true);
+
+      // Preserve the original GLB materials, textures and colours.
       model.traverse((object) => {
         if (object instanceof THREE.Mesh) {
           object.frustumCulled = true;
