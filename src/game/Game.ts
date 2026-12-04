@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 
 export interface GameCallbacks {
   onScore: (value: number) => void;
@@ -40,6 +41,10 @@ export class Game {
   private camera = new THREE.PerspectiveCamera(65, 1, 0.1, 150);
   private renderer: THREE.WebGLRenderer;
   private player = new THREE.Group();
+  private characterMixer: THREE.AnimationMixer | null = null;
+  private idleAction: THREE.AnimationAction | null = null;
+  private walkAction: THREE.AnimationAction | null = null;
+  private activeCharacterAction: THREE.AnimationAction | null = null;
   private course = new THREE.Group();
   private platforms: Platform[] = [];
   private coins: Coin[] = [];
@@ -265,6 +270,86 @@ export class Game {
 
     this.scene.add(this.player);
     this.player.position.set(0, 0.34, 0);
+
+    // Load the animated character without delaying game initialization.
+    const loader = new GLTFLoader();
+
+    loader.load(
+      '/models/female-cyber-character.glb',
+      (gltf) => {
+        const model = gltf.scene;
+
+        // Fit the character to the existing player height.
+        const initialBounds = new THREE.Box3().setFromObject(model);
+        const initialSize = initialBounds.getSize(new THREE.Vector3());
+        if (initialSize.y <= 0) {
+          console.error('Character model has invalid dimensions.');
+          return;
+        }
+
+        const scale = 1.75 / initialSize.y;
+        model.scale.setScalar(scale);
+
+        const bounds = new THREE.Box3().setFromObject(model);
+        const center = bounds.getCenter(new THREE.Vector3());
+
+        model.position.set(-center.x, -bounds.min.y, -center.z);
+
+        model.traverse((object) => {
+          if (object instanceof THREE.Mesh) {
+            object.frustumCulled = true;
+          }
+        });
+
+        // Replace the primitive character only after the GLB loads.
+        this.player.clear();
+        this.player.add(model);
+
+        this.characterMixer = new THREE.AnimationMixer(model);
+
+        const idleClip = gltf.animations.find((clip) =>
+          clip.name.toLowerCase().includes('idle')
+        );
+        const walkClip = gltf.animations.find((clip) =>
+          clip.name.toLowerCase().includes('walk')
+        );
+
+        if (idleClip) {
+          this.idleAction = this.characterMixer.clipAction(idleClip);
+          this.idleAction.play();
+          this.activeCharacterAction = this.idleAction;
+        }
+
+        if (walkClip) {
+          this.walkAction = this.characterMixer.clipAction(walkClip);
+        }
+
+        console.log(
+          'Cyber character loaded.',
+          'Animations:',
+          gltf.animations.map((clip) => clip.name)
+        );
+      },
+      undefined,
+      (error) => {
+        console.error('Could not load cyber character:', error);
+      }
+    );
+  }
+
+  private setCharacterAnimation(moving: boolean) {
+    const nextAction = moving ? this.walkAction : this.idleAction;
+
+    if (!nextAction || nextAction === this.activeCharacterAction) return;
+
+    nextAction.reset();
+    nextAction.play();
+
+    if (this.activeCharacterAction) {
+      nextAction.crossFadeFrom(this.activeCharacterAction, 0.2, true);
+    }
+
+    this.activeCharacterAction = nextAction;
   }
 
   private createSky() {
@@ -1375,6 +1460,7 @@ export class Game {
     this.camera.lookAt(this.cameraLookTarget);
 
     const moving = Math.abs(x) + Math.abs(forward) > 0.05;
+    this.setCharacterAnimation(moving);
 
     if (this.grounded && this.currentPlatform) {
       this.player.position.y =
@@ -1389,6 +1475,7 @@ export class Game {
 
     if (!this.paused && !this.gameOver) {
       this.update(dt);
+      this.characterMixer?.update(dt);
       this.updateFootstepAudio(dt);
       this.updateCharacterVoice(dt);
     }
