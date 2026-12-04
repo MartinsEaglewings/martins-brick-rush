@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Game } from './game/Game';
+import { Game, preloadCharacter } from './game/Game';
 
 type Direction = 'left' | 'right' | 'forward' | 'backward';
 
@@ -18,6 +18,7 @@ export default function App() {
   const held = useRef(new Set<Direction>());
   const requestedStartLevel = useRef<number | null>(null);
 
+  const [characterReady, setCharacterReady] = useState(false);
   const [started, setStarted] = useState(false);
   const [score, setScore] = useState(0);
   const [lives, setLives] = useState(3);
@@ -28,6 +29,15 @@ export default function App() {
   const [completed, setCompleted] = useState(false);
   const [levelComplete, setLevelComplete] = useState(false);
   const [paused, setPaused] = useState(false);
+
+  useEffect(() => {
+    preloadCharacter()
+      .then(() => setCharacterReady(true))
+      .catch((error) => {
+        console.error('Character preload failed; using fallback:', error);
+        setCharacterReady(true);
+      });
+  }, []);
 
   useEffect(() => {
     if (!started || !containerRef.current) return;
@@ -249,11 +259,19 @@ export default function App() {
               <p>Highest level unlocked</p>
             </div>
 
-            <button className="primary-button hero-play-button" onClick={startGame}>
-              CONTINUE ADVENTURE <span>➜</span>
+            <button
+              className="primary-button hero-play-button"
+              onClick={startGame}
+              disabled={!characterReady}
+            >
+              {characterReady ? <>CONTINUE ADVENTURE <span>➜</span></> : 'PREPARING CHARACTER...'}
             </button>
-            <button className="secondary-button new-game-button" onClick={newGame}>
-              START A NEW GAME
+            <button
+              className="secondary-button new-game-button"
+              onClick={newGame}
+              disabled={!characterReady}
+            >
+              {characterReady ? 'START A NEW GAME' : 'PLEASE WAIT...'}
             </button>
 
             <div className="hero-footer">

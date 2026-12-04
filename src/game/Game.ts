@@ -1,5 +1,22 @@
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
+
+
+// Share one downloaded GLB between the home screen and game instances.
+let characterLoadPromise: Promise<GLTF> | null = null;
+
+export function preloadCharacter(): Promise<GLTF> {
+  if (!characterLoadPromise) {
+    characterLoadPromise = new GLTFLoader()
+      .loadAsync('/models/female-cyber-character.glb')
+      .catch((error) => {
+        characterLoadPromise = null;
+        throw error;
+      });
+  }
+  return characterLoadPromise;
+}
 
 export interface GameCallbacks {
   onScore: (value: number) => void;
@@ -271,70 +288,63 @@ export class Game {
     this.scene.add(this.player);
     this.player.position.set(0, 0.34, 0);
 
-    // Load the animated character without delaying game initialization.
-    const loader = new GLTFLoader();
+    // Reuse the model downloaded while the home screen was visible.
+    void preloadCharacter().then((gltf) => {
+      const model = SkeletonUtils.clone(gltf.scene);
 
-    loader.load(
-      '/models/female-cyber-character.glb',
-      (gltf) => {
-        const model = gltf.scene;
+      // The imported model faces +Z; the game uses -Z as forward.
+      model.rotation.y = Math.PI;
 
-        // Fit the character to the existing player height.
-        const initialBounds = new THREE.Box3().setFromObject(model);
-        const initialSize = initialBounds.getSize(new THREE.Vector3());
-        if (initialSize.y <= 0) {
-          console.error('Character model has invalid dimensions.');
-          return;
-        }
+      const initialBounds = new THREE.Box3().setFromObject(model);
+      const initialSize = initialBounds.getSize(new THREE.Vector3());
 
-        const scale = 1.75 / initialSize.y;
-        model.scale.setScalar(scale);
-
-        const bounds = new THREE.Box3().setFromObject(model);
-        const center = bounds.getCenter(new THREE.Vector3());
-
-        model.position.set(-center.x, -bounds.min.y, -center.z);
-
-        model.traverse((object) => {
-          if (object instanceof THREE.Mesh) {
-            object.frustumCulled = true;
-          }
-        });
-
-        // Replace the primitive character only after the GLB loads.
-        this.player.clear();
-        this.player.add(model);
-
-        this.characterMixer = new THREE.AnimationMixer(model);
-
-        const idleClip = gltf.animations.find((clip) =>
-          clip.name.toLowerCase().includes('idle')
-        );
-        const walkClip = gltf.animations.find((clip) =>
-          clip.name.toLowerCase().includes('walk')
-        );
-
-        if (idleClip) {
-          this.idleAction = this.characterMixer.clipAction(idleClip);
-          this.idleAction.play();
-          this.activeCharacterAction = this.idleAction;
-        }
-
-        if (walkClip) {
-          this.walkAction = this.characterMixer.clipAction(walkClip);
-        }
-
-        console.log(
-          'Cyber character loaded.',
-          'Animations:',
-          gltf.animations.map((clip) => clip.name)
-        );
-      },
-      undefined,
-      (error) => {
-        console.error('Could not load cyber character:', error);
+      if (initialSize.y <= 0) {
+        console.error('Character model has invalid dimensions.');
+        return;
       }
-    );
+
+      model.scale.setScalar(1.75 / initialSize.y);
+
+      const bounds = new THREE.Box3().setFromObject(model);
+      const center = bounds.getCenter(new THREE.Vector3());
+      model.position.set(-center.x, -bounds.min.y, -center.z);
+
+      model.traverse((object) => {
+        if (object instanceof THREE.Mesh) {
+          object.frustumCulled = true;
+        }
+      });
+
+      this.player.clear();
+      this.player.add(model);
+
+      this.characterMixer = new THREE.AnimationMixer(model);
+
+      const idleClip = gltf.animations.find((clip) =>
+        clip.name.toLowerCase().includes('idle')
+      );
+      const walkClip = gltf.animations.find((clip) =>
+        clip.name.toLowerCase().includes('walk')
+      );
+
+      if (idleClip) {
+        this.idleAction = this.characterMixer.clipAction(idleClip);
+        this.idleAction.play();
+        this.activeCharacterAction = this.idleAction;
+      }
+
+      if (walkClip) {
+        this.walkAction = this.characterMixer.clipAction(walkClip);
+      }
+
+      console.log(
+        'Cyber character ready.',
+        'Animations:',
+        gltf.animations.map((clip) => clip.name)
+      );
+    }).catch((error) => {
+      console.error('Could not load cyber character:', error);
+    });
   }
 
   private setCharacterAnimation(moving: boolean) {
