@@ -84,8 +84,8 @@ export class Game {
   private victorySound: HTMLAudioElement;
   private audioEnabled = false;
   private footstepTimer = 0;
-  private characterVoiceTimer = 5 + Math.random() * 3;
-  private characterSpeechIndex = 0;
+  private hasPlayedOpeningVoice = false;
+  private characterVoiceTimer = 18;
 
   private resizeHandler: () => void;
   private keyDownHandler: (e: KeyboardEvent) => void;
@@ -938,6 +938,21 @@ export class Game {
         // A later user interaction can retry playback.
       });
     }
+
+    if (!this.hasPlayedOpeningVoice) {
+      this.hasPlayedOpeningVoice = true;
+      this.characterVoice.currentTime = 0;
+      this.characterVoice.play().then(() => {
+        this.characterVoiceTimer = 18;
+      }).catch(() => {
+        this.hasPlayedOpeningVoice = false;
+      });
+    } else if (
+      !this.characterVoice.ended &&
+      this.characterVoice.currentTime > 0
+    ) {
+      this.characterVoice.play().catch(() => {});
+    }
   }
 
   private pauseAudio() {
@@ -947,7 +962,7 @@ export class Game {
     this.characterSigh.pause();
     this.characterVoice.pause();
     this.victorySound.pause();
-    if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+
   }
 
   private playVictorySound() {
@@ -966,12 +981,39 @@ export class Game {
     this.characterScream.pause();
     this.characterSigh.pause();
     this.characterVoice.pause();
-    if ('speechSynthesis' in window) window.speechSynthesis.cancel();
 
     try {
       clip.currentTime = 0;
       clip.play().catch(() => {});
     } catch {}
+  }
+
+  private updateCharacterVoice(dt: number) {
+    if (
+      !this.audioEnabled ||
+      !this.hasPlayedOpeningVoice ||
+      this.gameOver ||
+      this.paused ||
+      this.waitingForNextLevel
+    ) return;
+
+    this.characterVoiceTimer -= dt;
+
+    if (this.characterVoiceTimer > 0) return;
+
+    // Wait until the current recording finishes before replaying it.
+    if (!this.characterVoice.paused && !this.characterVoice.ended) return;
+
+    try {
+      this.characterVoice.currentTime = 0;
+      this.characterVoice.play().then(() => {
+        this.characterVoiceTimer = 18;
+      }).catch(() => {
+        this.characterVoiceTimer = 2;
+      });
+    } catch {
+      this.characterVoiceTimer = 2;
+    }
   }
 
   private updateFootstepAudio(dt: number) {
@@ -1002,74 +1044,6 @@ export class Game {
         this.footsteps.play().catch(() => {});
       } catch {}
     }
-  }
-
-  private speakCharacterLine(line: string) {
-    if (!this.audioEnabled) return;
-
-    this.characterScream.pause();
-    this.characterSigh.pause();
-    this.characterVoice.pause();
-
-    if (!('speechSynthesis' in window) || typeof SpeechSynthesisUtterance === 'undefined') {
-      this.playCharacterSound(this.characterVoice);
-      return;
-    }
-
-    window.speechSynthesis.cancel();
-
-    const utterance = new SpeechSynthesisUtterance(line);
-    utterance.lang = 'en-GB';
-    utterance.rate = 1.04;
-    utterance.pitch = 1.08;
-    utterance.volume = 0.92;
-
-    window.speechSynthesis.speak(utterance);
-  }
-
-  private updateCharacterVoice(dt: number, moving: boolean) {
-    if (
-      !this.audioEnabled ||
-      !this.grounded ||
-      this.gameOver ||
-      this.paused ||
-      this.waitingForNextLevel ||
-      this.transition > 0
-    ) {
-      return;
-    }
-
-    this.characterVoiceTimer -= dt;
-    if (this.characterVoiceTimer > 0) return;
-
-    // Play the existing recorded "Where do I turn?" line first.
-    if (this.characterSpeechIndex === 0) {
-      this.playCharacterSound(this.characterVoice);
-      this.characterSpeechIndex = 1;
-      this.characterVoiceTimer = 18 + Math.random() * 7;
-      return;
-    }
-
-    // Wait for movement rather than speaking too often while idle.
-    if (!moving && Math.random() > 0.30) {
-      this.characterVoiceTimer = 5 + Math.random() * 4;
-      return;
-    }
-
-    const lines = [
-      "I'm almost there!",
-      'This is amazing!',
-      'Come on, keep going!',
-      'That was close!',
-      'One more jump! I can do this!',
-      'The finish line is getting closer!'
-    ];
-
-    const line = lines[(this.characterSpeechIndex - 1) % lines.length];
-    this.speakCharacterLine(line);
-
-    this.characterSpeechIndex++;
-    this.characterVoiceTimer = 18 + Math.random() * 7;
   }
 
   pressJump() {
@@ -1122,6 +1096,10 @@ export class Game {
     this.waitingForNextLevel = false;
     this.transition = 0;
     this.elapsed = 0;
+    this.characterVoice.currentTime = 0;
+    this.hasPlayedOpeningVoice = false;
+    this.characterVoiceTimer = 18;
+
     this.player.position.set(0, 0.34, 0);
     this.player.rotation.x = 0;
     this.player.scale.y = 1;
@@ -1397,7 +1375,6 @@ export class Game {
     this.camera.lookAt(this.cameraLookTarget);
 
     const moving = Math.abs(x) + Math.abs(forward) > 0.05;
-    this.updateCharacterVoice(dt, moving);
 
     if (this.grounded && this.currentPlatform) {
       this.player.position.y =
@@ -1413,6 +1390,7 @@ export class Game {
     if (!this.paused && !this.gameOver) {
       this.update(dt);
       this.updateFootstepAudio(dt);
+      this.updateCharacterVoice(dt);
     }
     this.renderer.render(this.scene, this.camera);
   };
