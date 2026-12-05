@@ -65,6 +65,11 @@ export class Game {
   private course = new THREE.Group();
   private platforms: Platform[] = [];
   private coins: Coin[] = [];
+  private cityTraffic: Array<{
+    car: THREE.Group;
+    speed: number;
+    direction: number;
+  }> = [];
   private keys: Record<string, boolean> = {};
   private clock = new THREE.Clock();
   private raf = 0;
@@ -375,7 +380,8 @@ export class Game {
 
           if (
             material instanceof THREE.MeshStandardMaterial ||
-            material instanceof THREE.MeshToonMaterial
+            material instanceof THREE.MeshToonMaterial ||
+            material instanceof THREE.MeshBasicMaterial
           ) {
             material.color.set(tint);
           }
@@ -571,41 +577,53 @@ export class Game {
     const buildingGeometry = new THREE.BoxGeometry(1, 1, 1);
     const roofGeometry = new THREE.BoxGeometry(1.035, 0.16, 1.035);
 
+    // Luxurious midnight-blue, violet, teal and champagne architecture.
     const buildingMaterials = [
       new THREE.MeshStandardMaterial({
-        color: 0x26384f,
-        roughness: 0.76,
-        metalness: 0.28
+        color: 0x182846,
+        roughness: 0.55,
+        metalness: 0.48
       }),
       new THREE.MeshStandardMaterial({
-        color: 0x35465a,
-        roughness: 0.72,
-        metalness: 0.32
+        color: 0x292447,
+        roughness: 0.52,
+        metalness: 0.5
       }),
       new THREE.MeshStandardMaterial({
-        color: 0x202d43,
-        roughness: 0.78,
-        metalness: 0.25
+        color: 0x123849,
+        roughness: 0.58,
+        metalness: 0.46
       }),
       new THREE.MeshStandardMaterial({
-        color: 0x4a4650,
-        roughness: 0.82,
-        metalness: 0.16
+        color: 0x3b3048,
+        roughness: 0.56,
+        metalness: 0.42
       })
     ];
 
+    const roofColours = [
+      0x33466c, 0x493a70, 0x235565, 0x68513e
+    ];
+
     const roofMaterial = new THREE.MeshStandardMaterial({
-      color: 0x111d30,
-      roughness: 0.7,
-      metalness: 0.45
+      color: 0xffffff,
+      roughness: 0.48,
+      metalness: 0.58
     });
 
     const windowGeometry = new THREE.BoxGeometry(0.42, 0.48, 0.045);
     const windowMaterial = new THREE.MeshBasicMaterial({
-      color: 0x78cfff,
+      color: 0xffffff,
       transparent: true,
-      opacity: 0.78
+      opacity: 0.92
     });
+
+    const windowPalette = [
+      0x35dff2,
+      0xa77bff,
+      0xffd27a,
+      0x6b9cff
+    ];
 
     const buildings: Array<{
       x: number; z: number; width: number;
@@ -647,6 +665,7 @@ export class Game {
     roofMesh.instanceMatrix.setUsage(THREE.StaticDrawUsage);
 
     const windowTransforms: THREE.Matrix4[] = [];
+    const windowColours: THREE.Color[] = [];
 
     buildings.forEach((building, index) => {
       cityPosition.set(
@@ -673,6 +692,10 @@ export class Game {
       cityScale.set(building.width, 1, building.depth);
       cityMatrix.compose(cityPosition, cityQuaternion, cityScale);
       roofMesh.setMatrixAt(index, cityMatrix);
+      roofMesh.setColorAt(
+        index,
+        new THREE.Color(roofColours[building.material])
+      );
 
       // Windows on the inward-facing side of each tower.
       const faceX = building.x - Math.sign(building.x) * (building.width / 2 + 0.035);
@@ -687,6 +710,11 @@ export class Game {
           cityScale.set(1, 1, 1);
           cityMatrix.compose(cityPosition, rotation, cityScale);
           windowTransforms.push(cityMatrix.clone());
+          windowColours.push(
+            new THREE.Color(
+              windowPalette[(index + floor + column) % windowPalette.length]
+            )
+          );
         }
       }
     });
@@ -704,16 +732,20 @@ export class Game {
     );
     windowTransforms.forEach((matrix, index) => {
       windows.setMatrixAt(index, matrix);
+      windows.setColorAt(index, windowColours[index]);
     });
     windows.instanceMatrix.needsUpdate = true;
+    if (windows.instanceColor) {
+      windows.instanceColor.needsUpdate = true;
+    }
     this.scene.add(windows);
 
     // Small rooftop antenna silhouettes on selected towers.
     const antennaGeometry = new THREE.BoxGeometry(0.09, 1.4, 0.09);
     const antennaMaterial = new THREE.MeshStandardMaterial({
-      color: 0x8795a7,
-      metalness: 0.7,
-      roughness: 0.4
+      color: 0xe8bd72,
+      metalness: 0.72,
+      roughness: 0.32
     });
     const antennaCount = 12;
     const antennas = new THREE.InstancedMesh(
@@ -732,6 +764,135 @@ export class Game {
     }
     antennas.instanceMatrix.needsUpdate = true;
     this.scene.add(antennas);
+
+    // Animated futuristic traffic on the distant city avenue.
+    this.createCityTraffic();
+  }
+
+  private createCityTraffic() {
+    const bodyMaterials = [
+      new THREE.MeshStandardMaterial({
+        color: 0x172b49, metalness: 0.82, roughness: 0.25
+      }),
+      new THREE.MeshStandardMaterial({
+        color: 0x542d70, metalness: 0.78, roughness: 0.28
+      }),
+      new THREE.MeshStandardMaterial({
+        color: 0x126071, metalness: 0.8, roughness: 0.24
+      })
+    ];
+
+    const glassMaterial = new THREE.MeshStandardMaterial({
+      color: 0x80dfff,
+      emissive: 0x164b70,
+      emissiveIntensity: 0.7,
+      metalness: 0.65,
+      roughness: 0.16
+    });
+
+    const headlightMaterial = new THREE.MeshBasicMaterial({
+      color: 0xfff2c2
+    });
+
+    const tailLightMaterial = new THREE.MeshBasicMaterial({
+      color: 0xff244f
+    });
+
+    const wheelMaterial = new THREE.MeshStandardMaterial({
+      color: 0x10131c,
+      roughness: 0.9
+    });
+
+    const bodyGeometry = new THREE.BoxGeometry(1.0, 0.34, 1.9);
+    const cabinGeometry = new THREE.BoxGeometry(0.76, 0.34, 0.88);
+    const wheelGeometry = new THREE.CylinderGeometry(0.17, 0.17, 0.12, 8);
+    const lightGeometry = new THREE.BoxGeometry(0.19, 0.10, 0.055);
+
+    const headlightGlow = new THREE.MeshBasicMaterial({
+      color: 0xffe8a6,
+      transparent: true,
+      opacity: 0.16
+    });
+
+    // Two lanes, with vehicles travelling in opposite directions.
+    const lanes = [
+      { x: -2.0, direction: 1, positions: [-120, -70, -20] },
+      { x:  2.0, direction: -1, positions: [-110, -60, -10] }
+    ];
+
+    lanes.forEach((lane, laneIndex) => {
+      lane.positions.forEach((z, carIndex) => {
+        const car = new THREE.Group();
+        const bodyMaterial =
+          bodyMaterials[(laneIndex + carIndex) % bodyMaterials.length];
+
+        const body = new THREE.Mesh(bodyGeometry, bodyMaterial);
+        car.add(body);
+
+        const cabin = new THREE.Mesh(cabinGeometry, glassMaterial);
+        cabin.position.set(0, 0.31, 0.12);
+        car.add(cabin);
+
+        // Four low-poly wheels.
+        for (const side of [-1, 1]) {
+          for (const end of [-1, 1]) {
+            const wheel = new THREE.Mesh(wheelGeometry, wheelMaterial);
+            wheel.rotation.z = Math.PI / 2;
+            wheel.position.set(side * 0.49, -0.16, end * 0.58);
+            car.add(wheel);
+          }
+        }
+
+        // Bright headlights at the front.
+        for (const side of [-1, 1]) {
+          const headlight = new THREE.Mesh(
+            lightGeometry, headlightMaterial
+          );
+          headlight.position.set(side * 0.33, 0.015, -0.96);
+          car.add(headlight);
+
+          const glow = new THREE.Mesh(
+            new THREE.BoxGeometry(0.29, 0.15, 0.07),
+            headlightGlow
+          );
+          glow.position.set(side * 0.33, 0.015, -1.015);
+          car.add(glow);
+
+          const tailLight = new THREE.Mesh(
+            lightGeometry, tailLightMaterial
+          );
+          tailLight.position.set(side * 0.33, 0.015, 0.96);
+          car.add(tailLight);
+        }
+
+        // Face the direction of travel.
+        car.rotation.y = lane.direction > 0 ? Math.PI : 0;
+        car.position.set(lane.x, -3.78, z);
+
+        this.scene.add(car);
+        this.cityTraffic.push({
+          car,
+          speed: 8 + carIndex * 1.3 + laneIndex * 0.7,
+          direction: lane.direction
+        });
+      });
+    });
+  }
+
+  private updateCityTraffic(dt: number) {
+    const startZ = -135;
+    const endZ = 15;
+    const length = endZ - startZ;
+
+    for (const vehicle of this.cityTraffic) {
+      vehicle.car.position.z += vehicle.speed * vehicle.direction * dt;
+
+      if (vehicle.car.position.z > endZ) {
+        vehicle.car.position.z -= length;
+      } else if (vehicle.car.position.z < startZ) {
+        vehicle.car.position.z += length;
+      }
+    }
   }
 
   private addPlatform(x: number, z: number, type: 'safe' | 'fragile', goal = false) {
@@ -1034,7 +1195,7 @@ export class Game {
     const difficulty = (this.level - 1) / 99;
     const count = 10 + Math.floor(difficulty * 5);
     const spacing = 4.4 + difficulty * 0.2;
-    const laneWidth = 3.9;
+    const laneWidth = 4.05;
 
     const lanePattern = [
       0, -1, 0, 1, 0, 1, -1, 0,
@@ -1253,7 +1414,6 @@ export class Game {
     this.waitingForNextLevel = false;
     this.level++;
     this.callbacks.onLevel(this.level);
-    this.startAudio();
 
     this.player.position.set(0, 0.34, 0);
     this.yaw = 0;
@@ -1263,6 +1423,7 @@ export class Game {
     this.paused = false;
     this.callbacks.onPause(false);
     this.clock.getDelta();
+    this.startAudio();
     this.say(`LEVEL ${this.level}! A tougher rooftop challenge awaits!`);
   }
 
@@ -1571,6 +1732,9 @@ export class Game {
   private animate = () => {
     this.raf = requestAnimationFrame(this.animate);
     const dt = Math.min(this.clock.getDelta(), 0.04);
+
+    // Distant city traffic continues even while gameplay is paused.
+    this.updateCityTraffic(dt);
 
     if (!this.paused && !this.gameOver) {
       this.update(dt);
