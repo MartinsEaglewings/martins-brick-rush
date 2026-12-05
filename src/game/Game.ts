@@ -304,7 +304,7 @@ export class Game {
       }
 
       // Make the character shorter without making her too skinny.
-      const characterScale = 0.72 / initialSize.y;
+      const characterScale = 0.60 / initialSize.y;
       model.scale.set(
         characterScale * 1.18,
         characterScale,
@@ -325,12 +325,83 @@ export class Game {
       );
       model.updateMatrixWorld(true);
 
-      // Preserve the original GLB materials, textures and colours.
+      // Martins Brick Rush signature character colour palette.
+      // Preserve the original texture maps and tint only selected materials.
+      const characterPalette: Record<string, string> = {
+        Hair: '#A65CFF',
+        HairToon: '#C18AFF',
+        Boots: '#171D2B',
+        BootsToon: '#00E5FF',
+        Implants: '#00D9F5',
+        ImplantToon: '#8AF7FF',
+        Pants: '#171725',
+        PantsToon: '#10131C',
+        Pouch: '#087F9C',
+        PouchToon: '#00E5F2',
+        Switer: '#292039',
+        Toon: '#00CFEA'
+      };
+
+      const tintedMaterials = new Map<string, THREE.Material>();
+      const appliedCharacterColours = new Set<string>();
+
       model.traverse((object) => {
-        if (object instanceof THREE.Mesh) {
-          object.frustumCulled = true;
+        if (!(object instanceof THREE.Mesh)) return;
+
+        object.frustumCulled = true;
+
+        const tintMaterial = (original: THREE.Material): THREE.Material => {
+          const materialName = original.name.toLowerCase();
+          const meshName = object.name.toLowerCase();
+
+          let paletteName = Object.keys(characterPalette).find(
+            (name) => name.toLowerCase() === materialName
+          );
+
+          // Fallback: identify the material from its GLB mesh name.
+          if (!paletteName) {
+            paletteName = Object.keys(characterPalette).find((name) =>
+              meshName.includes(`_${name.toLowerCase()}_`)
+            );
+          }
+
+          if (!paletteName) return original;
+
+          const cached = tintedMaterials.get(original.uuid);
+          if (cached) return cached;
+
+          const material = original.clone();
+          const tint = characterPalette[paletteName];
+
+          if (
+            material instanceof THREE.MeshStandardMaterial ||
+            material instanceof THREE.MeshToonMaterial
+          ) {
+            material.color.set(tint);
+          }
+
+          material.needsUpdate = true;
+          tintedMaterials.set(original.uuid, material);
+          appliedCharacterColours.add(paletteName);
+
+          return material;
+        };
+
+        if (Array.isArray(object.material)) {
+          object.material = object.material.map(tintMaterial);
+        } else {
+          object.material = tintMaterial(object.material);
         }
       });
+
+      console.log(
+        'Character colours applied:',
+        [...appliedCharacterColours]
+      );
+      console.log(
+        'Character materials tinted:',
+        tintedMaterials.size
+      );
 
       this.player.clear();
       this.player.add(model);
@@ -1487,12 +1558,13 @@ export class Game {
     this.camera.lookAt(this.cameraLookTarget);
 
     const moving = Math.abs(x) + Math.abs(forward) > 0.05;
-    this.setCharacterAnimation(moving);
+    this.setCharacterAnimation(moving && this.grounded);
 
+    // Keep the character's feet level with the platform.
+    // Walking animation handles leg movement; no artificial body bob.
     if (this.grounded && this.currentPlatform) {
       this.player.position.y =
-        this.currentPlatform.group.position.y + 0.34 +
-        (moving ? Math.sin(this.elapsed * 13) * 0.018 : 0);
+        this.currentPlatform.group.position.y + 0.34;
     }
   }
 
