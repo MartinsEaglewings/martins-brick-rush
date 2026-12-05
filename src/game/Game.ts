@@ -380,8 +380,7 @@ export class Game {
 
           if (
             material instanceof THREE.MeshStandardMaterial ||
-            material instanceof THREE.MeshToonMaterial ||
-            material instanceof THREE.MeshBasicMaterial
+            material instanceof THREE.MeshToonMaterial
           ) {
             material.color.set(tint);
           }
